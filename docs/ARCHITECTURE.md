@@ -193,7 +193,7 @@ Each mined contract has `(value, support, confidence)` and is enforced only abov
 | --- | --- | --- |
 | WC401 placeholder-implementation | error | a new non-abstract function whose body is only `pass`, `...`, a docstring, or `raise NotImplementedError`, or an existing one the change gutted to such a body |
 | WC402 give-up-marker | warning | new comments or strings such as `TODO`, `FIXME`, "in a real implementation", "for simplicity", "placeholder", "mock data" |
-| WC403 test-weakened | error | the change adds a skip or xfail (also via `pytestmark`), removes assertions from a test, or deletes a test function |
+| WC403 test-weakened | error | the change adds a skip or xfail (also via `pytestmark`), removes assertions from a test, or deletes a test function; a new test without an assertion is info |
 | WC404 test-special-casing | error | new library code that branches on being under test (`PYTEST_CURRENT_TEST`, `"pytest" in sys.modules`, …) |
 
 **Style (WC5xx, optional)**

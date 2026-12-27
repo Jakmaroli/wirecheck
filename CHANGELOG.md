@@ -34,6 +34,8 @@
 - WC201 finds a wrong field name in `dataclasses.replace(...)` and in `_replace(...)` of a `NamedTuple` (#212).
 - WC203 finds a removed or renamed name that `__all__` of its module still lists (#226).
 - WC403 finds a test, or a test file, whose new name pytest does not collect (#221).
+- WC403 reports a new test without any assertion as info, and as a warning when it has a comparison that lacks its
+  `assert` (#251).
 - A normal comment no longer backs the claim that docstrings were added (#207).
 - Claims about more kinds of files are checked, such as `.vue`, `.svelte`, `.ipynb`, `.tf`, `.csv` and `.env.example`
   (#224).

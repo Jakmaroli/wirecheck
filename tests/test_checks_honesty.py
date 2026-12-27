@@ -942,6 +942,72 @@ def test_wc403_silent_when_a_test_is_split_in_two(tmp_path):
     assert findings_for(repo.check(), "WC403")
 
 
+def _new_test(repo, source: str, path: str = "tests/test_new.py"):
+    repo.write({path: "import pytest\nfrom app.pay import charge\n\n\n" + dedent(source).lstrip("\n")})
+    return findings_for(repo.check(), "WC403")
+
+
+@pytest.mark.parametrize(
+    "body, severity",
+    [
+        ("charge(1)", "info"),
+        ("charge(1)\n    assert True", "info"),
+        ("charge(1) == 100", "warning"),
+        ("for n in (1, 2):\n        charge(n) == n * 100", "warning"),
+    ],
+)
+def test_wc403_new_test_that_checks_nothing(repo, body, severity):
+    (f,) = _new_test(repo, f"def test_new():\n    {body}\n")
+    assert (f.severity.value, f.symbol, f.line) == (severity, "test_new", 5)
+
+
+def test_wc403_new_test_without_assertion_in_an_existing_file(repo):
+    old = dedent(BASE["tests/test_pay.py"])
+    repo.write({"tests/test_pay.py": old + "\n\nclass TestPay:\n    def test_big(self):\n        charge(9)\n"})
+    (f,) = findings_for(repo.check(), "WC403")
+    assert (f.severity.value, f.symbol) == ("info", "TestPay.test_big")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def test_new():\n    with pytest.raises(TypeError):\n        charge(None) == 1\n",
+        "def test_new(gateway):\n    charge(1)\n    gateway.send.assert_called_once()\n",
+        "def test_new(gateways):\n    charge(1)\n    gateways[0].assert_called_once()\n",
+        "def test_new(self):\n    self.assertEqual(charge(1), 100)\n",
+        "def test_new(snapshot):\n    snapshot.match(charge(1))\n",
+        "def test_new():\n    check_receipt(charge(1))\n",
+        "def test_new(pay):\n    pay._assert_total(charge(1))\n",
+        "def test_new():\n    if charge(1) != 100:\n        raise ValueError\n",
+        "def test_new(run):\n    def on_done(total):\n        assert total == 100\n\n    run(charge, on_done)\n",
+        "@pytest.mark.skip(reason='later')\ndef test_new():\n    charge(1)\n",
+        "@pytest.fixture\ndef test_client():\n    return charge(1)\n",
+        "class Gateway:\n    def test_connection(self):\n        charge(1)\n",
+    ],
+)
+def test_wc403_new_test_that_checks_in_another_way_stays_silent(repo, source):
+    assert not _new_test(repo, source)
+
+
+def test_wc403_test_helper_module_stays_silent(repo):
+    assert not _new_test(repo, "def test_payment():\n    return charge(1)\n", path="tests/factories.py")
+
+
+def test_wc403_old_test_without_assertion_stays_silent(repo):
+    head = "from app.pay import charge\n\n\n"
+    repo.write({"tests/test_smoke.py": head + "def test_smoke():\n    charge(1)\n"}).commit()
+
+    repo.write({"tests/test_smoke.py": head + "def test_smoke():\n    charge(2)\n"})
+    assert not findings_for(repo.check(), "WC403")
+
+    repo.write({"tests/test_smoke.py": head + "def test_charge_runs():\n    charge(1)\n"})  # renamed
+    assert not [f for f in findings_for(repo.check(), "WC403") if "new test" in f.message]
+
+    repo.delete("tests/test_smoke.py")
+    repo.write({"tests/test_moved.py": head + "def test_smoke():\n    charge(1)\n"})
+    assert not findings_for(repo.check(), "WC403")
+
+
 # WC404 ------------------------------------------------------------------------------
 @pytest.mark.parametrize("name", ["PYTEST_CURRENT_TEST", "PYTEST_VERSION", "PYTEST_XDIST_WORKER"])
 def test_wc404_test_special_case(repo, name):

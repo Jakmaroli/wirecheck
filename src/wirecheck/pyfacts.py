@@ -412,6 +412,37 @@ def test_facts(node: FunctionNode) -> tuple[int, list[str]]:
     return asserts, skips
 
 
+_CHECK_NAME = re.compile(r"assert|check|snapshot", re.IGNORECASE)
+
+
+def unchecked_test(node: FunctionNode) -> str:
+    """How a test without counted assertions checks nothing: "bare-compare", "no-assert", or "" when it may check.
+
+    Wider than `test_facts`, which compares two versions of a test: a helper named `check_total`, a snapshot
+    fixture, a raised exception and an assertion in a nested function are all enough to stay silent.
+    """
+    args = node.args
+    if any(_CHECK_NAME.search(a.arg) for a in args.posonlyargs + args.args + args.kwonlyargs):
+        return ""
+    ignored = _unreachable_assertions(node.body)
+    for sub in (n for stmt in node.body for n in ast.walk(stmt)):
+        if id(sub) in ignored:
+            continue
+        if isinstance(sub, ast.Raise):
+            return ""
+        if isinstance(sub, ast.Assert) and not (isinstance(sub.test, ast.Constant) and sub.test.value):
+            return ""
+        if isinstance(sub, ast.Call):
+            # Not `dotted`, which has no name for `mocks[0].assert_called()`.
+            func = sub.func
+            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+            if _CHECK_NAME.search(name) or name in ("raises", "warns", "fail", "expect"):
+                return ""
+    if any(isinstance(sub, ast.Expr) and isinstance(sub.value, ast.Compare) for sub in _walk_own(node.body)):
+        return "bare-compare"
+    return "no-assert"
+
+
 _CONTEXT_ASSERT_METHODS = {
     "assertRaises",
     "assertRaisesRegex",

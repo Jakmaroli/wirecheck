@@ -376,12 +376,62 @@ def _patched_call_hint(ctx: CheckContext, targets: list[str]) -> str:
     return "Test the real function (or a caller that uses the patched dependency), not the monkeypatched replacement."
 
 
+def _may_be_collected(m: Module, sym: Symbol) -> bool:
+    """Not a fixture named `test_client`, nor a method of a helper class that is no test case."""
+    if any(d.rsplit(".", 1)[-1] == "fixture" for d in sym.decorators):
+        return False
+    owner = m.symbols.get(_owner_class(m, sym))
+    return owner is None or owner.name.startswith("Test") or bool(owner.bases)
+
+
+def _unchecked_new_tests(ctx: CheckContext) -> Iterator[Finding]:
+    """New tests that run code but check nothing. A test that was only renamed or moved is not new."""
+    gone = [
+        s
+        for path, base in ctx.base_modules.items()
+        if base is not None and base.is_test
+        for s in ctx.removed_symbols(path)
+        if s.test_asserts >= 0
+    ]
+    gone_names = {s.name for s in gone}
+    gone_bodies = {s.body_hash for s in gone if s.body_hash}
+    for m in ctx.changed_modules():
+        if not m.is_test or not _still_collected(ctx, m):
+            continue
+        for sym in ctx.new_symbols(m):
+            if not sym.test_unchecked or sym.test_skips or not _may_be_collected(m, sym):
+                continue
+            if sym.name in gone_names or sym.body_hash in gone_bodies:
+                continue
+            if sym.test_unchecked == "bare-compare":
+                yield finding(
+                    "WC403",
+                    Severity.WARNING,
+                    m,
+                    sym.line,
+                    f"new test `{sym.qualname}` compares values but never asserts the result",
+                    "Put `assert` in front of the comparison; without it the test passes either way.",
+                    sym.qualname,
+                )
+            else:
+                yield finding(
+                    "WC403",
+                    Severity.INFO,
+                    m,
+                    sym.line,
+                    f"new test `{sym.qualname}` has no assertion that can fail",
+                    "Assert the expected result, unless the test is only meant to show that nothing crashes.",
+                    sym.qualname,
+                )
+
+
 def weakened_tests(ctx: CheckContext) -> Iterator[Finding]:
-    """WC403: deleted tests, new skips, removed assertions, monkeypatched self-calls.
+    """WC403: deleted tests, new skips, removed assertions, monkeypatched self-calls, new tests without assertions.
 
     Tests that move to another file (same name, new location) are not deletions, and
     deletions that come with removed production code are reported as information only.
     """
+    yield from _unchecked_new_tests(ctx)
     own_names = _own_test_names(ctx)
     moved = _new_test_names(ctx, own_names)
     source_removed = _source_removed(ctx)
